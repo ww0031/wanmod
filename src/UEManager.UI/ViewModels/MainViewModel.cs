@@ -1870,10 +1870,46 @@ public sealed partial class MainViewModel : LocalizedObservableObject
             return;
         ShowToast(freed switch
         {
-            null => L.T("No space could be freed: the game and the manager are on different drives, or the drive cannot do it. Move the manager's folder to the game's drive, then try again."),
+            null => L.T("No space could be freed: the game's drive cannot keep a file once for two places. That takes a drive formatted as NTFS, which memory cards and portable drives often are not."),
             0 => L.T("Nothing to free: no big mod file takes its space twice."),
             _ => L.F($"Freed {Format.Size(freed.Value)}. The mods work as before."),
         }, isError: freed is null);
+    }
+
+    /// <summary>
+    /// Settings > Disk space: whether the manager's copies of this game's mods are on another drive than the game.
+    /// Then no file can take its space once, and the card offers to move the copies instead of freeing space.
+    /// </summary>
+    public bool CanMoveLibrary => manager?.LibraryFolderOnGameDrive is not null;
+
+    /// <summary>Settings > Disk space, while <see cref="CanMoveLibrary"/>: what the two drives cost and what the button does.</summary>
+    public string? MoveLibraryText => manager is { LibraryFolderOnGameDrive: { } folder }
+        ? L.F($"This game is on drive {DriveOf(manager.Game.RootPath)}, and the manager keeps its copies of the mods on drive {DriveOf(manager.LibraryFolder)}, so every mod you turn on takes its space twice. The button moves the copies to {folder}: the manager stays where it is, and your mods do not change.")
+        : null;
+
+    /// <summary>Settings > Disk space: where the copies of this game's mods are once they were moved out of the data folder; null while they are in it.</summary>
+    public string? LibraryPlaceText => manager is not null && !manager.LibraryFolder.StartsWith(paths.Root, StringComparison.OrdinalIgnoreCase)
+        ? L.F($"The manager's copies of this game's mods are in {manager.LibraryFolder}.")
+        : null;
+
+    private static string DriveOf(string path) => Path.GetPathRoot(path)!.TrimEnd(Path.DirectorySeparatorChar);
+
+    /// <summary>
+    /// Settings > Disk space: moves the manager's copies of this game's mods onto the game's drive, where the big
+    /// files of the mods that are on take their space once; see <see cref="ModManager.MoveLibraryToGameDrive"/>.
+    /// </summary>
+    [RelayCommand]
+    private async Task MoveLibrary()
+    {
+        if (!EnsureGame() || manager!.LibraryFolderOnGameDrive is not { } folder)
+            return;
+        long freed = 0;
+        var moved = await RunAsync(L.T("Moving the mods' copies to the game's drive. With many mods this takes a few minutes…"),
+            async () => freed = await Task.Run(manager.MoveLibraryToGameDrive));
+        // The mods show where their copies are, and the card what it offers now.
+        RefreshMods();
+        if (moved)
+            ShowToast(L.F($"Moved the mods' copies to {folder}. Freed {Format.Size(freed)}; the mods work as before."));
     }
 
     /// <summary>

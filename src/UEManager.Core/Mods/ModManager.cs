@@ -37,6 +37,9 @@ public sealed class ModManager
     /// <summary>The player's mod sets, saved with the mod list. A change puts a new list in place, so the old one can be put back.</summary>
     private List<ModSet> sets;
 
+    /// <summary>Where <see cref="MoveLibraryToGameDrive"/> moved the mods' copies, saved with the mod list; null while they are in the manager's data.</summary>
+    private string? movedLibraryFolder;
+
     /// <param name="isGameRunning">Whether the game runs now from an install. By default, the install's executables are looked for among the running processes.</param>
     public ModManager(GameInstall game, AppPaths paths, Func<GameInstall, bool>? isGameRunning = null)
     {
@@ -47,6 +50,7 @@ public sealed class ModManager
         mods = state?.Mods ?? [];
         offForTest = state?.OffForTest ?? [];
         sets = state?.Sets ?? [];
+        movedLibraryFolder = state?.LibraryFolder;
         FollowMovedInstall();
         OtherInstallRoot = FindOtherInstall();
     }
@@ -81,7 +85,31 @@ public sealed class ModManager
 
     private string StateFile => paths.StateFile(Game.Profile.Id);
 
-    public string LibraryFolderOf(ModRecord mod) => Path.Combine(paths.LibraryDir(Game.Profile.Id), mod.Id);
+    /// <summary>
+    /// The folder of the manager's copies of this game's mods, one folder per mod: in the manager's data, until
+    /// <see cref="MoveLibraryToGameDrive"/> moves it.
+    /// </summary>
+    public string LibraryFolder => movedLibraryFolder ?? paths.LibraryDir(Game.Profile.Id);
+
+    /// <summary>
+    /// Where <see cref="MoveLibraryToGameDrive"/> would put the mods' copies: back in the manager's data when that
+    /// is on the game's drive, else a folder of their own on that drive. Null when they are on the game's drive
+    /// already, the one place where a big file takes its space once (see <see cref="LinkFromSize"/>).
+    /// </summary>
+    public string? LibraryFolderOnGameDrive
+    {
+        get
+        {
+            var drive = Path.GetPathRoot(Game.RootPath)!;
+            bool IsThere(string folder) => string.Equals(Path.GetPathRoot(folder), drive, StringComparison.OrdinalIgnoreCase);
+            if (IsThere(LibraryFolder))
+                return null;
+            var own = paths.LibraryDir(Game.Profile.Id);
+            return IsThere(own) ? own : Path.Combine(drive, "WanModLibrary", Game.Profile.Id);
+        }
+    }
+
+    public string LibraryFolderOf(ModRecord mod) => Path.Combine(LibraryFolder, mod.Id);
 
     /// <summary>Removes downloads left in staging by an earlier session.</summary>
     /// <summary>Empties staging at start, but keeps the finished downloads; a download the app's end cut off goes.</summary>
@@ -994,6 +1022,100 @@ public sealed class ModManager
             if (freed > 0)
                 Log.Info($"Linked mod files in the game to the manager's copies: {freed} bytes freed.");
             return freed == 0 && refused ? null : freed;
+        }
+    }
+
+    /// <summary>
+    /// Moves the manager's copies of this game's mods onto the game's drive, to <see cref="LibraryFolderOnGameDrive"/>:
+    /// for a player whose manager is on another drive than the game, where every enabled mod takes its space twice.
+    /// The manager itself stays where it is.
+    /// </summary>
+    /// <returns>The bytes that take their space once from now on.</returns>
+    /// <exception cref="ModException">The game is running, or its drive cannot give a file a second name.</exception>
+    public long MoveLibraryToGameDrive()
+    {
+        lock (gate)
+            return LibraryFolderOnGameDrive is { } folder ? MoveLibrary(folder) : 0;
+    }
+
+    /// <summary>
+    /// Moves the mods' copies to a folder. A big file of an enabled mod is not copied: its copy becomes a second name
+    /// of the file in the game, when that file still has the recorded content, so the move needs neither time nor
+    /// space for it. The old copies go once the mod list is saved with the new place; when anything fails before
+    /// that, the new copies go and nothing has changed.
+    /// </summary>
+    internal long MoveLibrary(string to)
+    {
+        lock (gate)
+        {
+            EnsureCanChange();
+            var from = LibraryFolder;
+            var own = paths.LibraryDir(Game.Profile.Id);
+            if (FileSystem.IsSameFolder(from, to))
+                return 0;
+            var drive = Path.GetPathRoot(to)!.TrimEnd(Path.DirectorySeparatorChar);
+            long shared = 0;
+            var made = new List<string>();
+            try
+            {
+                Directory.CreateDirectory(to);
+                if (!FileSystem.CanLink(to))
+                    throw new ModException($"Drive {drive} cannot keep a file once for two places, so the mods would still take their space twice there. Nothing was moved.");
+                foreach (var mod in mods)
+                {
+                    var source = Path.Combine(from, mod.Id);
+                    if (!Directory.Exists(source))
+                        continue;
+                    var target = Path.Combine(to, mod.Id);
+                    // What a move that was cut off left there.
+                    FileSystem.TryDeleteDirectory(target);
+                    made.Add(target);
+                    var inGame = mod.Files.Where(f => mod.Enabled && Links(f))
+                        .ToDictionary(f => Path.GetFullPath(LibraryPath(mod, f)), StringComparer.OrdinalIgnoreCase);
+                    foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+                    {
+                        var copy = Path.Combine(target, Path.GetRelativePath(source, file));
+                        Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+                        if (inGame.TryGetValue(Path.GetFullPath(file), out var record) && record.DeployedPath is { } place
+                            && File.Exists(place) && Matches(place, record) && FileSystem.TryLink(place, copy))
+                            shared += record.Size;
+                        else
+                            File.Copy(file, copy);
+                    }
+                }
+                movedLibraryFolder = FileSystem.IsSameFolder(to, own) ? null : to;
+                Save();
+            }
+            catch
+            {
+                movedLibraryFolder = FileSystem.IsSameFolder(from, own) ? null : from;
+                foreach (var folder in made)
+                    FileSystem.TryDeleteDirectory(folder);
+                RemoveIfEmpty(to);
+                throw;
+            }
+            foreach (var mod in mods)
+                FileSystem.TryDeleteDirectory(Path.Combine(from, mod.Id));
+            RemoveIfEmpty(from);
+            Log.Info($"Moved the mods' copies from '{from}' to '{to}': {shared} bytes take their space once now.");
+            return shared;
+        }
+    }
+
+    /// <summary>Removes a library folder that holds nothing, and the folder above it when that holds nothing either.</summary>
+    private static void RemoveIfEmpty(string folder)
+    {
+        try
+        {
+            for (var i = 0; i < 2 && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any(); i++)
+            {
+                Directory.Delete(folder);
+                folder = Path.GetDirectoryName(folder)!;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warn($"Folder '{folder}' could not be removed: {ex.Message}");
         }
     }
 
@@ -2342,5 +2464,5 @@ public sealed class ModManager
         .SelectMany(m => m.Files)
         .Where(f => f.DeployedPath is not null && string.Equals(f.DeployedPath, deployedPath, StringComparison.OrdinalIgnoreCase));
 
-    private void Save() => JsonFile.Write(StateFile, new ModState { Mods = mods, OffForTest = offForTest, Sets = sets });
+    private void Save() => JsonFile.Write(StateFile, new ModState { Mods = mods, OffForTest = offForTest, Sets = sets, LibraryFolder = movedLibraryFolder });
 }

@@ -38,6 +38,22 @@ internal static class FileSystem
     /// <returns>False when Windows refuses, as from one drive to another: the caller copies the file instead.</returns>
     public static bool TryLink(string existing, string link) => CreateHardLink(link, existing, IntPtr.Zero);
 
+    /// <summary>Whether a file in a folder can get a second name there, which its drive decides: tried on an empty file.</summary>
+    public static bool CanLink(string folder)
+    {
+        var probe = Path.Combine(folder, $".link-test-{Guid.NewGuid():N}");
+        File.WriteAllText(probe, "");
+        try
+        {
+            return TryLink(probe, probe + "-2");
+        }
+        finally
+        {
+            TryDeleteFile(probe + "-2");
+            TryDeleteFile(probe);
+        }
+    }
+
     /// <summary>Whether two paths are names of one file on the disk, as after <see cref="TryLink"/>.</summary>
     public static bool IsSameFile(string a, string b)
     {

@@ -231,6 +231,12 @@ public sealed class ModState
     public List<string> OffForTest { get; set; } = [];
 
     public List<ModSet> Sets { get; set; } = [];
+
+    /// <summary>
+    /// The folder of the manager's copies of the mods, once <see cref="ModManager.MoveLibraryToGameDrive"/> has moved
+    /// them out of the manager's data; null while they are there.
+    /// </summary>
+    public string? LibraryFolder { get; set; }
 }
 
 /// <summary>A named choice of mods that the player turns on together, such as "Co-op" or "Hard mode".</summary>

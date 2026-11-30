@@ -2,6 +2,9 @@
 
 Bản tiếng Việt của CHANGELOG.md: giữ nguyên tiêu đề, mỗi thay đổi một dòng. Phiên bản chưa dịch hiển thị bằng tiếng Anh.
 
+## 3.7 (2026-11-30)
+- Khi game và trình quản lý nằm trên hai ổ đĩa khác nhau, trong Cài đặt, mục "Dung lượng đĩa" có thêm nút "Chuyển sang ổ đĩa của game": bấm một lần là bản sao các mod của game đó được chuyển sang, từ đó các tệp lớn của mod chỉ chiếm chỗ một lần. Không cần cài lại trình quản lý
+
 ## 3.6 (2026-11-30)
 - Các tệp lớn của mod không còn chiếm chỗ hai lần: khi trình quản lý và game nằm trên cùng một ổ đĩa, chúng chỉ chiếm một lần. Với các mod đã bật từ trước, hãy bấm "Giải phóng dung lượng" một lần trong Cài đặt, mục "Dung lượng đĩa"
 - Khi cài một gói có kèm những mod bạn đã cài riêng: giờ chỉ cần tắt các mod đó là cài được, không phải gỡ chúng nữa

@@ -190,7 +190,7 @@
             <StackPanel>
                 <TextBlock Style="{StaticResource Text.Title}" Text="{ui:Loc 'Manager data'}" />
                 <TextBlock Margin="0,6,0,18" Style="{StaticResource Text.Body}"
-                           Text="{ui:Loc 'The list of installed mods, the manager\'s copy of each mod, backups of your saves and of mod settings you changed, and the logs. All kept in the Data folder next to UEModManager.exe, so the app folder can be moved as a whole.'}" />
+                           Text="{ui:Loc 'The list of installed mods, the manager\'s copy of each mod, backups of your saves and of mod settings you changed, and the logs. All kept in the Data folder next to UEModManager.exe, so the app folder can be moved as a whole. One exception: copies of mods that you moved to the game\'s drive under Disk space stay on that drive.'}" />
                 <DockPanel Style="{StaticResource Field}">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="{ui:Loc 'Data folder', Tracked=True}" />
                     <TextBlock Style="{StaticResource Text.Path}" Text="{Binding DataPath}" />
@@ -204,16 +204,25 @@
             </StackPanel>
         </Border>
 
-        <!-- Disk space: a big mod file in the game is a hard link to the manager's copy; the button links the ones copied before. -->
+        <!-- Disk space: a big mod file in the game is a hard link to the manager's copy; the button links the ones copied
+             before. That takes one drive: while the copies are on another drive than the game, the button moves them there. -->
         <Border Margin="0,20,0,0" Style="{StaticResource Card}">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
-                    <Button Content="{ui:Loc 'Free up space'}" ui:Icon.Glyph="&#xEDA2;" Command="{Binding FreeSpaceCommand}" />
+                    <Button Content="{ui:Loc 'Free up space'}" ui:Icon.Glyph="&#xEDA2;" Command="{Binding FreeSpaceCommand}"
+                            Visibility="{Binding CanMoveLibrary, Converter={StaticResource Hidden}}" />
+                    <Button Content="{ui:Loc 'Move to the game\'s drive'}" ui:Icon.Glyph="&#xE8DE;" Command="{Binding MoveLibraryCommand}"
+                            Visibility="{Binding CanMoveLibrary, Converter={StaticResource Visible}}" />
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Style="{StaticResource Text.Title}" Text="{ui:Loc 'Disk space'}" />
                     <TextBlock Margin="0,6,0,0" Style="{StaticResource Text.Body}"
+                               Visibility="{Binding CanMoveLibrary, Converter={StaticResource Hidden}}"
                                Text="{ui:Loc 'When the manager and the game are on the same drive, a big mod file you turn on takes its space once, not twice. For the mods of this game that were already on, click the button once: nothing else changes.'}" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource Text.Body}" Text="{Binding MoveLibraryText}"
+                               Visibility="{Binding MoveLibraryText, Converter={StaticResource VisibleIfSet}}" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource Text.Body}" Text="{Binding LibraryPlaceText}"
+                               Visibility="{Binding LibraryPlaceText, Converter={StaticResource VisibleIfSet}}" />
                 </StackPanel>
             </DockPanel>
         </Border>
