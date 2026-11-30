@@ -1,4 +1,6 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using Microsoft.Win32.SafeHandles;
 
 namespace UEManager.Core;
 
@@ -26,6 +28,43 @@ internal static class FileSystem
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    /// <summary>
+    /// Gives a file a second name (a hard link), so its content is on the disk once under both. Windows does that
+    /// only within one drive, and only on a drive formatted as NTFS.
+    /// </summary>
+    /// <param name="link">The new name; no file may be there.</param>
+    /// <returns>False when Windows refuses, as from one drive to another: the caller copies the file instead.</returns>
+    public static bool TryLink(string existing, string link) => CreateHardLink(link, existing, IntPtr.Zero);
+
+    /// <summary>Whether two paths are names of one file on the disk, as after <see cref="TryLink"/>.</summary>
+    public static bool IsSameFile(string a, string b)
+    {
+        using var first = File.OpenHandle(a, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var second = File.OpenHandle(b, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return GetFileInformationByHandle(first, out var one) && GetFileInformationByHandle(second, out var other)
+            && (one.Volume, one.IndexHigh, one.IndexLow) == (other.Volume, other.IndexHigh, other.IndexLow);
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string link, string existing, IntPtr security);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetFileInformationByHandle(SafeFileHandle file, out FileIdentity identity);
+
+    /// <summary>
+    /// What names one file in Windows' BY_HANDLE_FILE_INFORMATION: the drive's serial number and the file's index on
+    /// that drive. The other fields, as its times and size, are left out.
+    /// </summary>
+    [StructLayout(LayoutKind.Explicit, Size = 52)]
+    private struct FileIdentity
+    {
+        [FieldOffset(28)] public uint Volume;
+        [FieldOffset(44)] public uint IndexHigh;
+        [FieldOffset(48)] public uint IndexLow;
     }
 
     /// <summary>A name usable as a file or folder name: characters Windows refuses are dropped.</summary>

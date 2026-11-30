@@ -204,6 +204,20 @@
             </StackPanel>
         </Border>
 
+        <!-- Disk space: a big mod file in the game is a hard link to the manager's copy; the button links the ones copied before. -->
+        <Border Margin="0,20,0,0" Style="{StaticResource Card}">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
+                    <Button Content="{ui:Loc 'Free up space'}" ui:Icon.Glyph="&#xEDA2;" Command="{Binding FreeSpaceCommand}" />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Style="{StaticResource Text.Title}" Text="{ui:Loc 'Disk space'}" />
+                    <TextBlock Margin="0,6,0,0" Style="{StaticResource Text.Body}"
+                               Text="{ui:Loc 'When the manager and the game are on the same drive, a big mod file you turn on takes its space once, not twice. For the mods of this game that were already on, click the button once: nothing else changes.'}" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
         <!-- Reset modding -->
         <Border Margin="0,20,0,0" Style="{StaticResource Card}">
             <DockPanel>

@@ -1857,6 +1857,26 @@ public sealed partial class MainViewModel : LocalizedObservableObject
     }
 
     /// <summary>
+    /// Settings > Disk space: links the big files of the mods that are on to the manager's copies, for mods turned on
+    /// before the manager did that itself; see <see cref="ModManager.FreeSpace"/>.
+    /// </summary>
+    [RelayCommand]
+    private async Task FreeSpace()
+    {
+        if (!EnsureGame())
+            return;
+        long? freed = 0;
+        if (!await RunAsync(L.T("Freeing up space…"), async () => freed = await Task.Run(manager!.FreeSpace)))
+            return;
+        ShowToast(freed switch
+        {
+            null => L.T("No space could be freed: the game and the manager are on different drives, or the drive cannot do it. Move the manager's folder to the game's drive, then try again."),
+            0 => L.T("Nothing to free: no big mod file takes its space twice."),
+            _ => L.F($"Freed {Format.Size(freed.Value)}. The mods work as before."),
+        }, isError: freed is null);
+    }
+
+    /// <summary>
     /// A click on the column the list is already sorted by reverses the order. A new column starts with names A to Z,
     /// the newest installation first, enabled mods first, types A to Z, or problems first.
     /// </summary>

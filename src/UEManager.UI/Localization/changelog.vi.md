@@ -2,6 +2,10 @@
 
 Bản tiếng Việt của CHANGELOG.md: giữ nguyên tiêu đề, mỗi thay đổi một dòng. Phiên bản chưa dịch hiển thị bằng tiếng Anh.
 
+## 3.6 (2026-11-30)
+- Các tệp lớn của mod không còn chiếm chỗ hai lần: khi trình quản lý và game nằm trên cùng một ổ đĩa, chúng chỉ chiếm một lần. Với các mod đã bật từ trước, hãy bấm "Giải phóng dung lượng" một lần trong Cài đặt, mục "Dung lượng đĩa"
+- Khi cài một gói có kèm những mod bạn đã cài riêng: giờ chỉ cần tắt các mod đó là cài được, không phải gỡ chúng nữa
+
 ## 3.5 (2026-11-26)
 - Tải xuống giờ xếp hàng và chạy từng mục một, nên tốc độ không còn bị chia cho nhiều lượt tải; góc dưới bên phải cho thấy thứ tự chờ, và bạn có thể đưa một mục lên đầu
 - Có thể tạm dừng và tiếp tục tải xuống; lượt tải bị lỗi vẫn ở lại trong danh sách, bấm "Thử lại" là tải tiếp từ chỗ dừng, không phải quay lại trang web bấm lại

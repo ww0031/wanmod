@@ -279,10 +279,13 @@ public sealed class ModManager
             }
             else
             {
-                if (owners.Count > 1)
-                    problems.Add($"This download uses files of several installed mods: {string.Join(", ", owners.Select(o => o.Name))}. Uninstall them first.");
-                replaces = owners is [var only] && IsSameMod(only, entries.Select(e => (e.Target, e.Path))) ? only : null;
-                if (owners is [{ Enabled: true } other] && replaces is null)
+                // A pack may bring mods that are also installed on their own, so several mods can have files of this
+                // download. Its own older copy is then the one that has at least half of the download as well. The
+                // others only have to be off: a mod that is off has no file in the game.
+                var places = entries.Select(e => (e.Target, e.Path)).ToList();
+                replaces = owners.FirstOrDefault(o => IsSameMod(o, places)
+                    && (owners.Count == 1 || places.Count(p => o.Files.Any(f => IsSameFile(f, p.Target, p.Path))) * 2 >= places.Count));
+                foreach (var other in owners.Where(o => o != replaces && o.Enabled))
                     problems.Add($"\"{other.Name}\" uses the same files. Disable or uninstall it first.");
             }
             // The download's other choice is installed: this one takes its place, so the mod is never in the game twice.
@@ -944,6 +947,57 @@ public sealed class ModManager
         : [];
 
     /// <summary>
+    /// Replaces the big files that enabled mods have in the game by hard links to the manager's copies, so each takes
+    /// its space once: for mods that were turned on before the manager linked such files itself (see
+    /// <see cref="LinkFromSize"/>). Only a file that still has the content the manager recorded is replaced, and the
+    /// mod list does not change.
+    /// </summary>
+    /// <returns>
+    /// The bytes freed; null when files take their space twice but Windows refuses to link them, as when the game
+    /// is on another drive than the manager's data.
+    /// </returns>
+    public long? FreeSpace()
+    {
+        lock (gate)
+        {
+            EnsureCanChange();
+            long freed = 0;
+            var refused = false;
+            foreach (var mod in mods.Where(m => m.Enabled))
+            {
+                foreach (var file in mod.Files.Where(Links))
+                {
+                    var library = LibraryPath(mod, file);
+                    if (file.DeployedPath is not { } place || !File.Exists(place)
+                        || new FileInfo(library) is not { Exists: true } copy || copy.Length != file.Size
+                        || FileSystem.IsSameFile(library, place) || !Matches(place, file))
+                        continue;
+                    var temp = place + ".uemm-tmp";
+                    File.Delete(temp);
+                    if (!FileSystem.TryLink(library, temp))
+                    {
+                        refused = true;
+                        continue;
+                    }
+                    try
+                    {
+                        File.Move(temp, place, overwrite: true);
+                    }
+                    catch
+                    {
+                        FileSystem.TryDeleteFile(temp);
+                        throw;
+                    }
+                    freed += file.Size;
+                }
+            }
+            if (freed > 0)
+                Log.Info($"Linked mod files in the game to the manager's copies: {freed} bytes freed.");
+            return freed == 0 && refused ? null : freed;
+        }
+    }
+
+    /// <summary>
     /// Moves the enabled mods out of <see cref="OtherInstallRoot"/> into this install. They are removed
     /// there all together or not at all, with the usual checks, and then deployed here. A file that is
     /// already here with the same content, as in a copy of the game folder, is taken over. When the mod
@@ -1569,7 +1623,22 @@ public sealed class ModManager
         }
     }
 
+    /// <summary>
+    /// From this size on, a mod's file in the game is a hard link to the manager's copy when Windows allows it, so it
+    /// takes its space once: content, as a pak. A smaller file may be a script the player edits in the game, and such
+    /// an edit must not reach the manager's copy.
+    /// </summary>
+    internal const long LinkFromSize = 1024 * 1024;
+
+    /// <summary>
+    /// Whether a file goes into the game as a hard link (see <see cref="LinkFromSize"/>). Never a file the player, the
+    /// game or another mod may write: writing to a link writes to the manager's copy as well.
+    /// </summary>
+    private static bool Links(ModFileRecord file) =>
+        file.Size >= LinkFromSize && !file.IsPlayerFile && !file.IsGameFile && !file.IsShared;
+
     /// <summary>Copies a mod's library files into the game. On failure, every copied file is removed again.</summary>
+    /// <remarks>A big file is linked instead of copied, where the game and the manager's data are on one drive; see <see cref="Links"/>.</remarks>
     /// <param name="takeIdentical">A file already in the game with the same content as the library copy is taken over instead of refused.</param>
     /// <returns>The files that were taken over.</returns>
     private IReadOnlyList<ModFileRecord> Deploy(ModRecord mod, bool takeIdentical = false)
@@ -1618,7 +1687,9 @@ public sealed class ModManager
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 temp = destination + ".uemm-tmp";
-                File.Copy(source, temp, overwrite: true);
+                File.Delete(temp);
+                if (!Links(file) || !FileSystem.TryLink(source, temp))
+                    File.Copy(source, temp);
                 File.Move(temp, destination, overwrite: true);
                 temp = null;
                 file.DeployedPath = destination;
@@ -1775,7 +1846,11 @@ public sealed class ModManager
         {
             if (Matches(file.DeployedPath!, file))
                 continue;
-            File.Copy(file.DeployedPath!, LibraryPath(mod, file), overwrite: true);
+            // Written next to the manager's copy and moved over it: the file in the game may be a hard link to that
+            // copy, as a big file the player has just chosen to keep, and a file cannot be copied onto itself.
+            var library = LibraryPath(mod, file);
+            File.Copy(file.DeployedPath!, library + ".uemm-tmp", overwrite: true);
+            File.Move(library + ".uemm-tmp", library, overwrite: true);
             file.DefaultSha256 ??= file.Sha256;
             file.Size = new FileInfo(file.DeployedPath!).Length;
             file.Sha256 = FileSystem.Sha256(file.DeployedPath!);

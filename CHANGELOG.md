@@ -4,6 +4,10 @@ What changed in each release of UE MM, newest first: one short line per change.
 The app shows this list (the **Changelog** link in the sidebar's update box), so
 every release adds its section at the top, as `## <version> (<yyyy-mm-dd>)`.
 
+## 3.6 (2026-11-30)
+- The big files of your mods no longer take their space twice: when the manager and the game are on the same drive, they take it once. For mods that were already on, click "Free up space" once in Settings, under "Disk space"
+- Installing a pack that brings mods you also installed on their own: turning those mods off is now enough, you no longer have to uninstall them
+
 ## 3.5 (2026-11-26)
 - Downloads now wait in line and run one at a time, so they no longer share the speed; the bottom right shows the order, and you can move one to the front
 - A download can be paused and continued; one that failed stays in the list, and "Try again" goes on where it stopped, with no need to click on the site again
